@@ -12,6 +12,7 @@ declare -A SCHEMAS=(
     ["schemaV2_2023_Summer23.json"]="2023/metXY/met_xyCorrections_2023_2023.json.gz"
     ["schemaV2_2023_Summer23BPix.json"]="2023/metXY/met_xyCorrections_2023_2023BPix.json.gz"
     ["schemaV2_2024_Summer24.json"]="2024/metXY/met_xyCorrections_2024_2024.json.gz"
+    ["schemaV2_2025_Summer24.json"]="2025/metXY/met_xyCorrections_2025_2025.json.gz"
 )
 
 for src_name in "${!SCHEMAS[@]}"; do

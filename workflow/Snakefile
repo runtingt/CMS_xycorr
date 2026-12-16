@@ -1,12 +1,20 @@
 import json
 from pathlib import Path
 import re
+import sys
 
 from snakemake.exceptions import WorkflowError
 
 
 REPO = Path(workflow.basedir).parent.resolve()
-CAMPAIGN_FILES = [str(Path(path).resolve()) for path in workflow.configfiles]
+sys.path.insert(0, str(REPO))
+
+from inputs.config.binning import get_bins
+from inputs.config.labels import get_labels
+from inputs.config.paths import get_era_config
+from workflow.configuration import era_configuration_signature
+
+
 VERSION = config.get("version", "v1")
 ERAS = config.get("eras", [])
 DEFAULTS = config.get("defaults", {})
@@ -21,12 +29,6 @@ if len(ERAS) != len(set(ERAS)):
 with open(REPO / "inputs/config/datasets.json") as source:
     known_datasets = json.load(source)
 
-CONFIGURATION_INPUTS = CAMPAIGN_FILES + [
-    str(REPO / "inputs/config/datasets.json"),
-    str(REPO / "inputs/config/paths.py"),
-    str(REPO / "inputs/config/binning.py"),
-    str(REPO / "inputs/config/labels.py"),
-]
 ENTRYPOINT = str(REPO / "get_xy_corrs.py")
 missing_eras = sorted(set(ERAS) - set(known_datasets))
 if missing_eras:
@@ -53,6 +55,22 @@ def era_settings(era):
 
 SETTINGS = {era: era_settings(era) for era in ERAS}
 ERA_REGEX = "(?:" + "|".join(re.escape(era) for era in ERAS) + ")"
+BINNING = get_bins()
+ERA_PATHS = {era: get_era_config(era) for era in ERAS}
+ERA_LABELS = {era: get_labels(era) for era in ERAS}
+
+
+ERA_CONFIGURATION_SIGNATURES = {
+    era: era_configuration_signature(
+        era,
+        known_datasets,
+        SETTINGS,
+        ERA_PATHS,
+        ERA_LABELS,
+        BINNING,
+    )
+    for era in ERAS
+}
 LOCAL_CORES = max(
     int(settings["local_threads"]) for settings in SETTINGS.values()
 )
@@ -119,7 +137,6 @@ rule all:
 
 rule discover_inputs:
     input:
-        configuration=CONFIGURATION_INPUTS,
         entrypoint=ENTRYPOINT,
         code=str(REPO / "python/tools/das_query.py"),
     output:
@@ -128,6 +145,7 @@ rule discover_inputs:
         str(REPO / f"results/workflow/logs/{VERSION}/discover/{{era}}.log")
     params:
         version=VERSION,
+        config_signature=lambda wc: ERA_CONFIGURATION_SIGNATURES[wc.era],
         processes=lambda wc: csv(SETTINGS[wc.era]["processes"]),
         mets=lambda wc: csv(SETTINGS[wc.era]["mets"]),
     shell:
@@ -141,7 +159,6 @@ rule discover_inputs:
 rule snapshot_batch:
     input:
         manifest=str(REPO / "inputs/nanoAODs/{era}.json"),
-        configuration=CONFIGURATION_INPUTS,
         entrypoint=ENTRYPOINT,
         snapshot_code=str(REPO / "python/correction/snapshot_maker.py"),
         filters=str(REPO / "python/tools/filters.py"),
@@ -159,6 +176,7 @@ rule snapshot_batch:
         )
     params:
         version=VERSION,
+        config_signature=lambda wc: ERA_CONFIGURATION_SIGNATURES[wc.era],
         mets=lambda wc: csv(SETTINGS[wc.era]["mets"]),
         pileup=lambda wc: SETTINGS[wc.era]["pileup"],
         snapshot_dir=lambda wc: (
@@ -198,7 +216,6 @@ rule snapshot_batch:
 rule histograms:
     input:
         snapshots=lambda wc: snapshot_marker(wc.era, wc.process),
-        configuration=CONFIGURATION_INPUTS,
         entrypoint=ENTRYPOINT,
         code=str(REPO / "python/correction/histograms.py"),
     output:
@@ -210,6 +227,7 @@ rule histograms:
         )
     params:
         version=VERSION,
+        config_signature=lambda wc: ERA_CONFIGURATION_SIGNATURES[wc.era],
         mets=lambda wc: csv(SETTINGS[wc.era]["mets"]),
         pileup=lambda wc: SETTINGS[wc.era]["pileup"],
     threads:
@@ -226,7 +244,6 @@ rule histograms:
 rule fit_corrections:
     input:
         histogram=lambda wc: histogram_path(wc.era, wc.process),
-        configuration=CONFIGURATION_INPUTS,
         entrypoint=ENTRYPOINT,
         code=str(REPO / "python/correction/correction_extractor.py"),
         plotting=str(REPO / "python/tools/plot.py"),
@@ -239,6 +256,7 @@ rule fit_corrections:
         )
     params:
         version=VERSION,
+        config_signature=lambda wc: ERA_CONFIGURATION_SIGNATURES[wc.era],
         mets=lambda wc: csv(SETTINGS[wc.era]["mets"]),
         pileup=lambda wc: SETTINGS[wc.era]["pileup"],
     shell:
@@ -252,7 +270,6 @@ rule fit_corrections:
 rule convert_json:
     input:
         corrections=correction_inputs,
-        configuration=CONFIGURATION_INPUTS,
         entrypoint=ENTRYPOINT,
         code=str(REPO / "python/correction/convert2json.py"),
     output:
@@ -261,6 +278,7 @@ rule convert_json:
         str(REPO / f"results/workflow/logs/{VERSION}/convert/{{era}}.log")
     params:
         version=VERSION,
+        config_signature=lambda wc: ERA_CONFIGURATION_SIGNATURES[wc.era],
         processes=lambda wc: csv(SETTINGS[wc.era]["processes"]),
         mets=lambda wc: csv(SETTINGS[wc.era]["mets"]),
     shell:
@@ -275,7 +293,6 @@ rule validate:
     input:
         snapshots=lambda wc: snapshot_marker(wc.era, wc.process),
         schema=lambda wc: schema_path(wc.era),
-        configuration=CONFIGURATION_INPUTS,
         entrypoint=ENTRYPOINT,
         code=str(REPO / "python/correction/validate.py"),
         plotting=str(REPO / "python/tools/plot.py"),
@@ -289,6 +306,7 @@ rule validate:
         )
     params:
         version=VERSION,
+        config_signature=lambda wc: ERA_CONFIGURATION_SIGNATURES[wc.era],
         mets=lambda wc: csv(SETTINGS[wc.era]["mets"]),
     threads:
         lambda wc: int(SETTINGS[wc.era]["local_threads"])

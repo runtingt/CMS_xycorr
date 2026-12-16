@@ -21,6 +21,10 @@ def get_labels(year):
             'DATA': '109.82fb^{-1} (13.6 TeV)',
             'MC': '(13.6 TeV)',
         },
+        "2025_Summer24": {
+            'DATA': '110.38fb^{-1} (13.6 TeV)',
+            'MC': '(13.6 TeV)',
+        },
     }
 
     datasetlabels = {
@@ -29,6 +33,7 @@ def get_labels(year):
         '2023_Summer23': '2023 preBPix',
         '2023_Summer23BPix': '2023 postBPix',
         '2024_Summer24': '2024',
+        '2025_Summer24': '2025',
     }
 
     axislabels = {
